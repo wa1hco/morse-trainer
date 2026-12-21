@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import os
+import sys
 from dataclasses import dataclass
 
 
@@ -17,6 +18,11 @@ PORTAUDIO_HELP = (
     "The audio support for Morse Trainer is not available. "
     "Double-click Install Morse Trainer in the scripts folder so it can "
     "add the missing pieces, then open Morse Trainer again."
+)
+
+FROZEN_PORTAUDIO_HELP = (
+    "The audio support inside Morse Trainer could not be loaded. "
+    "Download MorseTrainer.exe again and open that copy."
 )
 
 DEVICE_PROBLEM_HELP = (
@@ -147,7 +153,7 @@ def _query_output_raw() -> tuple[list[dict], int | None]:
     try:
         import sounddevice as sd
     except Exception as exc:  # portaudio missing, or the binding failed
-        raise AudioError(PORTAUDIO_HELP) from exc
+        raise AudioError(_portaudio_help()) from exc
 
     def _query():
         return sd.query_devices(), sd.default.device
@@ -193,14 +199,35 @@ def _default_output_index(default: object) -> int | None:
     return index
 
 
+def _portaudio_help() -> str:
+    if getattr(sys, "frozen", False):
+        return FROZEN_PORTAUDIO_HELP
+    return PORTAUDIO_HELP
+
+
 def _without_portaudio_noise(func):
-    """PortAudio writes ALSA warnings to stderr even when the call succeeds."""
-    saved = os.dup(2)
-    devnull = os.open(os.devnull, os.O_WRONLY)
-    os.dup2(devnull, 2)
+    """PortAudio writes ALSA warnings to stderr even when the call succeeds.
+
+    A windowed Windows build may have no usable stderr handle. In that case
+    the query still runs; hiding warnings is optional.
+    """
+    try:
+        saved = os.dup(2)
+        devnull = os.open(os.devnull, os.O_WRONLY)
+    except OSError:
+        return func()
+    try:
+        os.dup2(devnull, 2)
+    except OSError:
+        os.close(saved)
+        os.close(devnull)
+        return func()
     try:
         return func()
     finally:
-        os.dup2(saved, 2)
+        try:
+            os.dup2(saved, 2)
+        except OSError:
+            pass
         os.close(saved)
         os.close(devnull)

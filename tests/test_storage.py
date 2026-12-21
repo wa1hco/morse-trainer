@@ -9,6 +9,17 @@ from morse_trainer.model import AttemptRecord, Settings, clean_settings
 from morse_trainer.storage.db import Store
 
 
+def test_readonly_second_open_uses_a_windows_safe_uri(tmp_path):
+    path = tmp_path / "progress.sqlite"
+    first = Store(path)
+    second = Store(path)
+    assert first.writable
+    assert not second.writable
+    assert second.settings().station_call == "WA1HCO"
+    first.close()
+    second.close()
+
+
 def test_settings_and_attempts_round_trip(tmp_path):
     path = tmp_path / "progress.sqlite"
     store = Store(path)

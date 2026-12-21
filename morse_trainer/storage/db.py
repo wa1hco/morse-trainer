@@ -144,7 +144,8 @@ class Store:
             self.conn.execute("PRAGMA foreign_keys = ON")
             self._init()
         else:
-            self.conn = sqlite3.connect(f"file:{self.path.resolve()}?mode=ro", uri=True)
+            # Path.as_uri() is required on Windows, where a raw "file:C:\..." URI fails.
+            self.conn = sqlite3.connect(self.path.resolve().as_uri() + "?mode=ro", uri=True)
             self.conn.row_factory = sqlite3.Row
 
     def close(self) -> None:

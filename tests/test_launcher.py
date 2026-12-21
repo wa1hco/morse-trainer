@@ -6,10 +6,18 @@ from __future__ import annotations
 import os
 import stat
 import subprocess
+import sys
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 COMMON = ROOT / "scripts" / "common.sh"
+
+pytestmark = pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="Desktop launcher tests use bash and a Unix PATH",
+)
 
 
 def _write_exec(path: Path, body: str) -> None:

@@ -161,6 +161,7 @@ def atomic_write_json(path: Path, payload: dict) -> None:
         handle.write(text)
         handle.flush()
         os.fsync(handle.fileno())
+    # os.replace overwrites the destination on Windows; os.rename does not.
     os.replace(temporary, path)
 
 
