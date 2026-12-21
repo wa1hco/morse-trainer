@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+PySide6-Essentials>=6.6
+numpy>=1.24
+sounddevice>=0.4.6

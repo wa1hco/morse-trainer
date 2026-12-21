@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+.venv/
+__pycache__/
+.pytest_cache/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+.screenshot-data/
