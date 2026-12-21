@@ -7,6 +7,8 @@ from dataclasses import dataclass
 
 from morse_trainer.morse.code import KOCH_ORDER
 
+# Character answers, in every drill. A finished Groups session is 20 groups
+# and a finished Calls session is 20 callsigns, so both clear this bar.
 MIN_ANSWERS = 20
 NEWEST_MIN_ATTEMPTS = 5
 NEWEST_MIN_ACCURACY = 0.80
@@ -174,7 +176,11 @@ def next_group_length(
     accuracy: float,
     threshold: float = 0.90,
 ) -> tuple[int, str]:
-    """Step Groups from 2 toward 5 after a mastered session at this length."""
+    """Step Groups from 2 toward 5 after a mastered session at this length.
+
+    ``answered`` counts characters. A finished session of 20 groups has at
+    least 40, so the step is judged on the whole session.
+    """
     length = _clamp_group(current)
     if mode != "groups" or not auto or length >= GROUP_MAX:
         return length, ""

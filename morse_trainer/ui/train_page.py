@@ -31,8 +31,8 @@ from morse_trainer.ui.widgets import MasteryGrid, SidetoneLamp
 
 _MODES = (
     (INSTANT, "Instant", "F1", "One character. Reaction time is measured."),
-    (GROUPS, "Groups", "F2", "Short groups that grow from 2 characters toward 5."),
-    (WORDS, "Calls", "F3", "Callsigns, 5NN, serials, and sections."),
+    (GROUPS, "Groups", "F2", "Short groups, from 2 characters up to 5. A session counts groups."),
+    (WORDS, "Calls", "F3", "Callsigns, 5NN, serials, and sections. A session counts callsigns."),
     (
         COPY_BEHIND,
         "Copy behind",
@@ -40,6 +40,12 @@ _MODES = (
         "Intermediate. Short bursts, staying one character behind. Best after 3–5 character groups feel comfortable.",
     ),
 )
+
+_PROGRESS_CAPTIONS = {
+    GROUPS: "GROUPS",
+    WORDS: "CALLS",
+}
+
 
 _HINTS = {
     INSTANT: "Type the character. Enter replays. Esc stops.",
@@ -93,6 +99,7 @@ class TrainPage(QWidget):
         self.lag_row.setVisible(mode == COPY_BEHIND)
         self.group_row.setVisible(mode == GROUPS)
         self.copy_note.setVisible(mode == COPY_BEHIND)
+        self.copied_caption.setText(_PROGRESS_CAPTIONS.get(mode, "COPIED"))
         self._save_controls()
         self.hint_changed.emit(
             "F1–F4 pick a drill. Enter starts." if not self.capture_keys else self._hint_for_mode()
@@ -171,7 +178,7 @@ class TrainPage(QWidget):
         self._set_running(True)
         self.score_value.setText("0")
         self.combo_value.setText("0 in a row")
-        self.accuracy_value.setText("0 / 0")
+        self.accuracy_value.setText(self.engine.progress_count)
         self.feedback.setText("")
         if self.mode == WORDS and not self.engine.using_real_words:
             self.feedback.setText(
@@ -380,7 +387,7 @@ class TrainPage(QWidget):
         stats = QHBoxLayout()
         self.score_value = self._stat(stats, "Score")
         self.combo_value = self._stat(stats, "Run")
-        self.accuracy_value = self._stat(stats, "Copied")
+        self.copied_caption, self.accuracy_value = self._stat(stats, "Copied", keep_caption=True)
         layout.addLayout(stats)
 
         self.again = QPushButton("Again")
@@ -391,7 +398,12 @@ class TrainPage(QWidget):
         layout.addStretch(1)
         return card
 
-    def _stat(self, layout: QHBoxLayout, caption: str) -> QLabel:
+    def _stat(
+        self,
+        layout: QHBoxLayout,
+        caption: str,
+        keep_caption: bool = False,
+    ) -> QLabel | tuple[QLabel, QLabel]:
         box = QVBoxLayout()
         cap = QLabel(caption.upper())
         cap.setObjectName("section")
@@ -402,6 +414,8 @@ class TrainPage(QWidget):
         box.addWidget(cap)
         box.addWidget(value)
         layout.addLayout(box)
+        if keep_caption:
+            return cap, value
         return value
 
     def _speeds_changed(self) -> None:
@@ -483,7 +497,7 @@ class TrainPage(QWidget):
         if self.engine is None or self.engine.current is None:
             return
         settings = self.engine.settings
-        self.status.setText("Listening")
+        self.status.setText(self._listening_status())
         self.answer.setText(self.engine.buffer or " ")
         ends = self.player.play_text(
             self.engine.current.text,
@@ -524,7 +538,7 @@ class TrainPage(QWidget):
             self._refresh_mastery()
         self.score_value.setText(str(self.engine.score))
         self.combo_value.setText(f"{self.engine.combo} in a row")
-        self.accuracy_value.setText(f"{self.engine.correct_n} / {self.engine.answered}")
+        self.accuracy_value.setText(self.engine.progress_count)
         if event.item_complete and not event.session_complete:
             self.engine.pause_input()
             self._show_reveal(event)
@@ -632,9 +646,13 @@ class TrainPage(QWidget):
     def _show_summary(self, summary, profile, gained: int) -> None:
         percent = round(summary.accuracy * 100)
         self.status.setText("Session saved")
-        self.answer.setText(f"{summary.correct} of {summary.answered}")
+        self.answer.setText(summary.progress_headline())
+        if summary.mode in (GROUPS, WORDS):
+            copied = f"{percent}% of characters"
+        else:
+            copied = f"{percent}% copied"
         lines = [
-            f"{percent}% copied · score {summary.score} · {gained} XP",
+            f"{copied} · score {summary.score} · {gained} XP",
             summary.decision.message,
         ]
         if summary.group_message:
@@ -662,11 +680,25 @@ class TrainPage(QWidget):
         settings = self.store.settings()
         self.grid.set_stats(settings.koch_unlocked, self.store.character_stats())
 
+    def _listening_status(self) -> str:
+        if self.engine is not None and self.mode in (GROUPS, WORDS):
+            label = self.engine.item_label
+            if label:
+                return f"Listening · {label}"
+        return "Listening"
+
     def _hint_for_mode(self) -> str:
+        size = self.store.settings().session_size
         if self.mode == GROUPS:
             length = self.group_box.currentData() or 2
             return (
-                f"Type {length} characters. Enter submits early. Backspace undoes. Esc stops."
+                f"Type {length} characters. This session is {size} groups. "
+                "Enter submits early. Backspace undoes. Esc stops."
+            )
+        if self.mode == WORDS:
+            return (
+                f"Type the call or exchange, then Enter. This session is {size} calls. "
+                "Backspace undoes. Esc stops."
             )
         return _HINTS[self.mode]
 

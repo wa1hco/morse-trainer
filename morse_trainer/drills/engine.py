@@ -78,27 +78,57 @@ class SessionSummary:
     attempts: tuple[AttemptRecord, ...] = ()
     next_group_length: int | None = None
     group_message: str = ""
+    items_answered: int = 0
+    items_correct: int = 0
+    target_items: int = 0
 
     @property
     def xp(self) -> int:
         return self.score
+
+    def progress_headline(self) -> str:
+        """Result line in the unit this drill counts."""
+        if self.mode == GROUPS:
+            return _item_headline(self, "group", "groups")
+        if self.mode == WORDS:
+            return _item_headline(self, "call", "calls")
+        return f"{self.correct} of {self.answered}"
 
 
 COPY_CHUNK_MIN = 4
 COPY_CHUNK_MAX = 6
 
 
-def items_for(mode: str, session_size: int, group_length: int = 2) -> int:
-    if mode == INSTANT:
-        return session_size
-    if mode == GROUPS:
-        length = max(2, min(5, int(group_length)))
-        return max(4, (session_size + length - 1) // length)
-    if mode == WORDS:
-        return max(10, session_size // 2)
+def items_for(mode: str, session_size: int, _group_length: int = 2) -> int:
+    """How many prompts a session sends.
+
+    Instant counts characters. Groups counts groups, so a session length of
+    20 is 20 groups whether each group is 2 characters or 5. Calls counts
+    callsigns the same way. Copy behind still totals about ``session_size``
+    characters, split into short bursts.
+
+    The group-length argument is the width of each group. That width is
+    applied when the group is built, so a session of 20 is still 20 groups.
+    """
+    count = int(session_size)
+    if mode in (INSTANT, GROUPS, WORDS):
+        return count
     if mode == COPY_BEHIND:
-        return len(plan_copy_chunks(session_size))
+        return len(plan_copy_chunks(count))
     raise ValueError(mode)
+
+
+def _item_headline(summary: SessionSummary, singular: str, plural: str) -> str:
+    total = summary.target_items
+    total_noun = singular if total == 1 else plural
+    if summary.items_answered >= total and total > 0:
+        return f"{summary.items_correct} of {total} {total_noun}"
+    finished = summary.items_answered
+    finished_noun = singular if finished == 1 else plural
+    return (
+        f"{summary.items_correct} of {finished} {finished_noun}"
+        f" · {finished} of {total} {total_noun}"
+    )
 
 
 def plan_copy_chunks(session_size: int, rng: random.Random | None = None) -> tuple[int, ...]:
@@ -151,6 +181,7 @@ class DrillEngine:
                 self.mode, self.settings.session_size, self.settings.group_length
             )
         self.item_index = 0
+        self.items_correct = 0
         self.score = 0
         self.combo = 0
         self.best_combo = 0
@@ -209,6 +240,33 @@ class DrillEngine:
             return ""
         current = min(self.item_index + 1, len(self._copy_chunks))
         return f"Burst {current} of {len(self._copy_chunks)}"
+
+    @property
+    def item_label(self) -> str:
+        """Where the current prompt sits, in the unit this drill counts."""
+        total = self.target_items
+        if total <= 0:
+            return ""
+        current = min(self.item_index + 1, total)
+        if self.mode == GROUPS:
+            return f"Group {current} of {total}"
+        if self.mode == WORDS:
+            return f"Call {current} of {total}"
+        if self.mode == COPY_BEHIND:
+            return self.copy_chunk_label
+        return f"{current} of {total}"
+
+    @property
+    def progress_count(self) -> str:
+        """Live counter. Groups and calls count finished prompts.
+
+        Instant and copy behind keep correct characters over characters
+        answered, which is the ratio those drills already show.
+        """
+        if self.mode in (GROUPS, WORDS):
+            done = min(self.item_index, self.target_items)
+            return f"{done} / {self.target_items}"
+        return f"{self.correct_n} / {self.answered}"
 
     @property
     def buffer(self) -> str:
@@ -327,6 +385,9 @@ class DrillEngine:
             attempts=tuple(self._attempts),
             next_group_length=stepped if stepped != self.settings.group_length else None,
             group_message=group_message,
+            items_answered=self.item_index,
+            items_correct=self.items_correct,
+            target_items=self.target_items,
         )
 
     def _make_prompt(self) -> Prompt:
@@ -443,6 +504,8 @@ class DrillEngine:
         correct: bool,
     ) -> DrillEvent:
         self.item_index += 1
+        if correct:
+            self.items_correct += 1
         done = self.item_index >= self.target_items
         if done:
             self.running = False
