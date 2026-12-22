@@ -16,7 +16,9 @@ Built for station WA1HCO. It is free software under the GNU GPL.
 4. The first time, you may be asked for your password so the audio pieces can be added. That is expected. Setup can take a few minutes.
 5. When it finishes, open **Morse Trainer** from the applications menu, or double-click the Morse Trainer icon on the desktop.
 
-Windows: double-click `morse-trainer.bat` in the scripts folder.
+Windows, no Python needed: open the [Releases](https://github.com/wa1hco/morse-trainer/releases) page, download **MorseTrainer.exe**, and double-click it. If Windows SmartScreen appears, choose **More info**, then **Run anyway**. That prompt appears because the file is not signed.
+
+Windows, from this folder: double-click `morse-trainer.bat` in the scripts folder.
 
 Mac: double-click `morse-trainer.command` in the scripts folder.
 
@@ -100,4 +102,6 @@ Environment variables, for tests and development only:
 
 Headless runs skip the live playback test. Timing, Koch, scoring, and rendered-tone checks do not need a sound card.
 
-`tools/dev/run-tests.sh` runs the suite. `tools/dev/save_screenshots.py` and `tools/dev/make_icon.py` are developer utilities. Architecture notes are in [docs/DESIGN.md](docs/DESIGN.md).
+`tools/dev/run-tests.sh` runs the suite. `tools/dev/save_screenshots.py` and `tools/dev/make_icon.py` are developer utilities. `tools/packaging/build_windows.py` builds the standalone Windows executable. Architecture notes are in [docs/DESIGN.md](docs/DESIGN.md).
+
+`--version` prints the version. `--self-test` imports PySide6, numpy, and sounddevice, checks the bundled icon, and exits without opening a window.

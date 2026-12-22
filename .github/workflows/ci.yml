@@ -4,16 +4,22 @@ name: tests
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - name: System libraries
+        if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libportaudio2 libegl1 libgl1 libfontconfig1 libxkbcommon0 libdbus-1-3 libxcb-cursor0
       - name: Install
         run: python -m pip install -e ".[dev]"
@@ -23,4 +29,67 @@ jobs:
           QT_QPA_PLATFORM: offscreen
           CI: "true"
       - name: Shell syntax
+        if: runner.os == 'Linux'
         run: bash -n scripts/common.sh scripts/morse-trainer scripts/install-desktop.sh scripts/morse-trainer.command
+
+  windows-exe:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: python -m pip install -e ".[packaging]"
+      - name: Build MorseTrainer.exe
+        run: python tools/packaging/build_windows.py
+      - name: Smoke test
+        shell: pwsh
+        env:
+          QT_QPA_PLATFORM: offscreen
+          MORSE_TRAINER_SELF_TEST_LOG: ${{ github.workspace }}\self-test.log
+        run: |
+          $exe = Join-Path $pwd "dist\MorseTrainer.exe"
+          if (-not (Test-Path $exe)) { throw "MorseTrainer.exe was not built" }
+          $process = Start-Process -FilePath $exe -ArgumentList "--self-test" -Wait -PassThru -NoNewWindow
+          if ($process.ExitCode -ne 0) {
+            if (Test-Path $env:MORSE_TRAINER_SELF_TEST_LOG) {
+              Get-Content $env:MORSE_TRAINER_SELF_TEST_LOG
+            }
+            throw "MorseTrainer.exe --self-test failed with exit code $($process.ExitCode)"
+          }
+          if (Test-Path $env:MORSE_TRAINER_SELF_TEST_LOG) {
+            Get-Content $env:MORSE_TRAINER_SELF_TEST_LOG
+          }
+      - name: Upload MorseTrainer.exe
+        uses: actions/upload-artifact@v4
+        with:
+          name: MorseTrainer-windows
+          path: dist/MorseTrainer.exe
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: windows-exe
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: MorseTrainer-windows
+          path: dist
+      - name: Checksum
+        run: |
+          cd dist
+          sha256sum MorseTrainer.exe | tee MorseTrainer.exe.sha256
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "${{ github.ref_name }}" >/dev/null 2>&1; then
+            gh release upload "${{ github.ref_name }}" dist/MorseTrainer.exe dist/MorseTrainer.exe.sha256 --clobber
+          else
+            gh release create "${{ github.ref_name }}" dist/MorseTrainer.exe dist/MorseTrainer.exe.sha256 --title "${{ github.ref_name }}" --generate-notes
+          fi

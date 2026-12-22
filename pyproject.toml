@@ -19,7 +19,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8"]
+dev = ["pytest>=8", "pillow>=10"]
+packaging = ["pyinstaller>=6.0", "pillow>=10"]
 
 [project.scripts]
 morse-trainer = "morse_trainer.app:main"

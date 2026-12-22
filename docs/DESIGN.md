@@ -270,4 +270,6 @@ that computer are not imported back.
 Sending with a key or paddle, on-air rig control, and prosigns beyond
 the Koch set are out of scope. The Mac and Windows launchers start the
 same program; the installer that creates a menu entry and a desktop icon
-is written for a Linux desktop.
+is written for a Linux desktop. Windows users can also run the frozen
+`MorseTrainer.exe` from Releases. That build reads the icon from the
+PyInstaller bundle (`sys._MEIPASS`) and includes PortAudio.

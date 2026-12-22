@@ -13,6 +13,7 @@ from morse_trainer.storage.db import Store
 from morse_trainer.storage.sync import (
     SYNCED,
     UNAVAILABLE,
+    atomic_write_json,
     streak_from_dates,
     synchronize,
 )
@@ -232,6 +233,14 @@ def test_sync_folder_setting_round_trip(tmp_path: Path):
     assert store.settings().sync_folder == "/media/share"
     assert Settings.from_json({"sync_folder": "  "}).sync_folder is None
     store.close()
+
+
+def test_atomic_write_replaces_an_existing_file(tmp_path: Path):
+    path = tmp_path / "machine.json"
+    atomic_write_json(path, {"format": 1, "n": 1})
+    atomic_write_json(path, {"format": 1, "n": 2})
+    assert json.loads(path.read_text(encoding="utf-8")) == {"format": 1, "n": 2}
+    assert not path.with_name(path.name + ".tmp").exists()
 
 
 def test_old_sync_payload_without_group_length_still_loads(tmp_path: Path):

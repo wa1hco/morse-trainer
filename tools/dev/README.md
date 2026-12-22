@@ -7,6 +7,7 @@ These are not used to install or start Morse Trainer.
 - `run-tests.sh` runs the test suite.
 - `make_icon.py` redraws `morse_trainer/resources/morse-trainer.png`.
 - `save_screenshots.py` writes the pictures under `docs/screenshots`.
+- `../packaging/build_windows.py` builds the standalone Windows executable.
 
 From the project folder, with the development environment installed:
 

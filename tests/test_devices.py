@@ -93,6 +93,32 @@ def test_windows_host_default_is_kept_when_it_is_not_hdmi():
     assert pick_output_device(devices, None) == 1
 
 
+def test_windows_speakers_are_preferred_over_hdmi_when_there_is_no_default():
+    devices = [
+        {"name": "Digital Output (HDMI)", "max_output_channels": 2},
+        {"name": "Speakers (Realtek(R) Audio)", "max_output_channels": 2},
+        {"name": "Headset (USB Audio Device)", "max_output_channels": 2},
+    ]
+    assert pick_output_device(devices, None) == 1
+
+
+def test_query_still_runs_when_stderr_cannot_be_redirected(monkeypatch):
+    from morse_trainer.audio import devices
+
+    def boom(_fd):
+        raise OSError("stderr is not available")
+
+    monkeypatch.setattr(devices.os, "dup", boom)
+    assert devices._without_portaudio_noise(lambda: "ok") == "ok"
+
+
+def test_frozen_build_uses_exe_wording_when_portaudio_is_missing(monkeypatch):
+    from morse_trainer.audio.devices import FROZEN_PORTAUDIO_HELP, _portaudio_help
+
+    monkeypatch.setattr("morse_trainer.audio.devices.sys.frozen", True, raising=False)
+    assert _portaudio_help() == FROZEN_PORTAUDIO_HELP
+
+
 def test_saved_choice_follows_the_name_when_indexes_move():
     from morse_trainer.audio.devices import match_saved_device
 

@@ -30,4 +30,25 @@ def data_dir() -> Path:
 
 
 def resource_dir() -> Path:
+    """Bundled icons and other read-only files.
+
+    A source checkout keeps them next to this module. A frozen PyInstaller
+    build unpacks them under ``sys._MEIPASS``.
+    """
+    if getattr(sys, "frozen", False):
+        roots: list[Path] = []
+        meipass = getattr(sys, "_MEIPASS", None)
+        if meipass:
+            roots.append(Path(meipass))
+        roots.append(Path(sys.executable).resolve().parent)
+        for root in roots:
+            for candidate in (
+                root / "morse_trainer" / "resources",
+                root / "resources",
+            ):
+                if candidate.is_dir():
+                    return candidate
+        if meipass:
+            return Path(meipass) / "morse_trainer" / "resources"
+        return Path(sys.executable).resolve().parent / "morse_trainer" / "resources"
     return Path(__file__).resolve().parent / "resources"
