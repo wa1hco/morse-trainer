@@ -195,7 +195,14 @@ class SettingsPage(QWidget):
         layout.addWidget(self.lesson)
         layout.addWidget(self.lesson_caption)
 
-        self.session_size = self._spin(layout, "Characters aimed at in a session", 10, 100)
+        self.session_size = self._spin(layout, "Session length", 10, 100)
+        session_note = QLabel(
+            "Instant and Copy behind count characters. "
+            "Groups counts groups. Calls counts callsigns."
+        )
+        session_note.setWordWrap(True)
+        session_note.setObjectName("muted")
+        layout.addWidget(session_note)
         self.group_length = self._spin(layout, "Group length (2 to 5 characters)", 2, 5)
         self.lag = self._spin(layout, "Copy-behind lag (start with 1)", 1, 8)
         self.ceiling = self._spin(layout, "Automatic spacing ceiling", 15, 60)

@@ -65,11 +65,13 @@ trailing word gap; the PARIS check adds `word_gap` itself.
 
 Groups are 2, 3, 4, or 5 characters with character gaps, and a word gap
 would separate groups if a space is present. New profiles start at 2.
-A Groups session aims at about `session_size` characters, with at least
-4 groups. Instant mode sends one character and waits. Reaction time is
-measured from the end of that character. An answer that arrives while
-the character is still sounding counts as immediate (latency 0), not as
-a negative number.
+A Groups session sends `session_size` groups (default 20). Each group is
+still 2, 3, 4, or 5 characters, and that length does not change the
+count. A Calls session sends `session_size` callsigns or exchanges
+(default 20). Instant mode sends `session_size` characters, one at a
+time, and waits. Reaction time is measured from the end of that
+character. An answer that arrives while the character is still sounding
+counts as immediate (latency 0), not as a negative number.
 
 ## Adaptive weighting
 
@@ -95,7 +97,10 @@ still appear.
 
 ## When a session changes the lesson
 
-A session shorter than 20 answers does not move anything.
+A session shorter than 20 character answers does not move anything.
+That count is characters in every drill. A finished Groups session is
+20 groups (40 to 100 characters) and a finished Calls session is 20
+callsigns, so both are long enough to be judged.
 
 Koch advance, when automatic lessons are on and the set is incomplete:
 
@@ -117,12 +122,14 @@ session that is accurate but not yet ready to add a character keeps the
 lesson where it is. Automatic tightening stops at that cap (ceiling
 default 40). The operator can still set either speed by hand.
 
-Below 65% with at least 20 answers, overall speed drops by 1 WPM, not
-below 6. Character speed is not slowed, and no character is locked again.
+Below 65% with at least 20 character answers, overall speed drops by 1
+WPM, not below 6. Character speed is not slowed, and no character is
+locked again.
 
 Only one lesson-or-spacing change is applied per session. Groups length
-is separate: after a Groups session of at least 20 answers at the
-mastery threshold, automatic grouping steps 2 → 3 → 4 → 5. The operator
+is separate: after a Groups session of at least 20 character answers at
+the mastery threshold, automatic grouping steps 2 → 3 → 4 → 5. A
+finished session of 20 groups always has those answers. The operator
 can pick 2, 3, 4, or 5 on the practice screen at any time.
 
 ## Copy behind

@@ -37,8 +37,8 @@ Pick a drill on the left, then press **Start** (or Enter). Type what you hear. P
 ### Drills
 
 - **Instant** — one character at a time. Good for learning the sound and seeing how quickly you answer.
-- **Groups** — short random groups. They start at 2 characters and can grow to 3, 4, then 5. Pick the length on the practice screen whenever you want.
-- **Calls** — callsigns (including WA1HCO), signal reports such as 5NN, serial numbers, and section abbreviations. Until enough characters are unlocked, this uses short practice groups from the letters you already have.
+- **Groups** — short random groups. They start at 2 characters and can grow to 3, 4, then 5. A session is 20 groups at whatever length you pick. Pick the length on the practice screen whenever you want.
+- **Calls** — callsigns (including WA1HCO), signal reports such as 5NN, serial numbers, and section abbreviations. A session is 20 callsigns. Until enough characters are unlocked, this uses short practice groups from the letters you already have.
 - **Copy behind** — an intermediate drill. Short bursts stay one character ahead of your typing by default. Use it once 3–5 character groups feel comfortable. Set how far behind with the control that appears for this drill.
 
 While a drill is running you do not need the mouse. F1 through F4 pick a drill before you start. Enter replays the current character in Instant, and submits an answer in Groups and Calls. Backspace undoes a character before you submit. Esc stops.
@@ -47,7 +47,7 @@ While a drill is running you do not need the mouse. F1 through F4 pick a drill b
 
 Character speed is how fast each letter sounds. Overall speed is how fast the letters follow each other. Beginners keep the character speed up (20 or faster) so each character is one sound, and let the spacing stay wider. Both can be changed before you press Start. Character speed stays where you set it. Automatic speed, when it is on, only tightens the spacing, and never past character speed.
 
-A full session is about 20 characters. At 90% or better, the next Koch character joins the lesson. A strong, quick session can tighten the spacing by 1 WPM. A rough session only widens the spacing. Characters are never taken away.
+An Instant session is about 20 characters, and Copy behind is about 20 characters split into short bursts. A Groups session is 20 groups, and a Calls session is 20 callsigns. At 90% or better, the next Koch character joins the lesson. A strong, quick session can tighten the spacing by 1 WPM. A rough session only widens the spacing. Characters are never taken away.
 
 ![End of a session](docs/screenshots/session.png)
 
