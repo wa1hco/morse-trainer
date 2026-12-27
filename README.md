@@ -39,7 +39,7 @@ Pick a drill on the left, then press **Start** (or Enter). Type what you hear. P
 - **Instant** — one character at a time. Good for learning the sound and seeing how quickly you answer.
 - **Groups** — short random groups. They start at 2 characters and can grow to 3, 4, then 5. A session is 20 groups at whatever length you pick. Pick the length on the practice screen whenever you want.
 - **Calls** — callsigns (including WA1HCO), signal reports such as 5NN, serial numbers, and section abbreviations. A session is 20 callsigns. Until enough characters are unlocked, this uses short practice groups from the letters you already have.
-- **Copy behind** — an intermediate drill. Short bursts stay one character ahead of your typing by default. Use it once 3–5 character groups feel comfortable. Set how far behind with the control that appears for this drill.
+- **Copy behind** — an intermediate drill. Short bursts stay one character ahead of your typing by default. Use it once 3–5 character groups feel comfortable. Set how far behind with the control that appears for this drill. If you type a character a moment early, the key is held and counts when the tone gets ahead.
 
 While a drill is running you do not need the mouse. F1 through F4 pick a drill before you start. Enter replays the current character in Instant, and submits an answer in Groups and Calls. Backspace undoes a character before you submit. Esc stops.
 

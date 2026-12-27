@@ -196,3 +196,71 @@ def test_groups_and_calls_count_items_on_screen(app, tmp_path, monkeypatch):
     QTest.qWait(500)
     assert "Call 2 of 20" in window.train.status.text()
     window.close()
+
+
+def test_copy_behind_fast_keys_are_held_on_screen(app, tmp_path, monkeypatch):
+    import time
+
+    from PySide6.QtTest import QTest
+
+    store = Store(tmp_path / "progress.sqlite")
+    window = MainWindow(store)
+    window.show()
+
+    def fake_play(text, **_kwargs):
+        now = time.perf_counter()
+        count = max(1, len(text.replace(" ", "")))
+        # Keep heard times in the future so the drill gate follows char_start
+        # events from the test, not the wall clock.
+        window.player._start_times = [now + 10 + index for index in range(count)]
+        window.player._end_times = [stamp + 0.4 for stamp in window.player._start_times]
+        return list(window.player._end_times)
+
+    monkeypatch.setattr(window.player, "play_text", fake_play)
+    monkeypatch.setattr(window.player, "stop", lambda: None)
+    monkeypatch.setattr(window.player, "sync", lambda: None)
+    settings = store.settings()
+    settings.has_seen_welcome = True
+    settings.session_size = 10
+    settings.copy_lag = 1
+    settings.koch_unlocked = 4
+    store.save_settings(settings)
+    window.train.reload()
+    window.train.set_mode("copy_behind")
+    window.train.start_drill()
+    app.processEvents()
+    engine = window.train.engine
+    assert engine is not None
+    expected = engine.current.expected
+    window.train.on_audio_event("char_start", 0)
+    _type_text(window, expected[0])
+    app.processEvents()
+    assert engine.answered == 0
+    assert engine.copy_pending == expected[0]
+    assert expected[0] in window.train.answer.text()
+    window.train.on_audio_event("char_start", 1)
+    app.processEvents()
+    assert engine.answered == 1
+    assert engine.copy_typed == expected[0]
+    # Type the next two characters faster than lag 1 allows.
+    window.train.on_audio_event("char_start", 2)
+    _type_text(window, expected[1] + expected[2])
+    app.processEvents()
+    assert engine.copy_typed == "".join(expected[:2])
+    assert engine.copy_pending == expected[2]
+    window.train.on_audio_event("char_start", 3)
+    app.processEvents()
+    assert engine.copy_typed == "".join(expected[:3])
+    window.train.on_audio_finished()
+    _type_text(window, "".join(expected[3:]))
+    app.processEvents()
+    QTest.qWait(50)
+    assert engine.answered == len(expected)
+    assert engine.item_index >= 1 or not engine.running
+    # A late finished signal from the burst just typed must not open the next one.
+    if engine.running:
+        window.train.on_audio_finished()
+        app.processEvents()
+        assert engine._copy is not None
+        assert not engine._copy.stream_complete
+    window.close()

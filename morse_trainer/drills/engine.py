@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import random
 import statistics
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from morse_trainer.adaptive.progression import (
     CharSample,
@@ -49,6 +49,7 @@ class GradedItem:
 class DrillEvent:
     accepted: bool = False
     hold: bool = False
+    buffered: bool = False
     replay: bool = False
     item_complete: bool = False
     session_complete: bool = False
@@ -216,13 +217,36 @@ class DrillEngine:
         self._starts = list(starts)
         self._ends = list(ends)
 
-    def note_started(self, index: int) -> None:
+    def note_started(self, index: int) -> tuple[DrillEvent, ...]:
         if self.mode == COPY_BEHIND and self._copy is not None:
             self._copy = self._copy.mark_started(index)
+            return self._drain_copy()
+        return ()
 
-    def note_stream_complete(self) -> None:
+    def note_stream_complete(self) -> tuple[DrillEvent, ...]:
         if self.mode == COPY_BEHIND and self._copy is not None:
             self._copy = self._copy.mark_complete()
+            return self._drain_copy()
+        return ()
+
+    def catch_up_heard(self, when: float) -> tuple[DrillEvent, ...]:
+        """Advance the copy-behind gate to characters that should already have been heard.
+
+        Audio start events are polled on a timer, so a key can arrive after a
+        character has begun and before the UI has processed ``char_start``.
+        Heard start and end times close that gap.
+        """
+        if self.mode != COPY_BEHIND or self._copy is None:
+            return ()
+        events: list[DrillEvent] = []
+        for index, start in enumerate(self._starts):
+            if when >= start:
+                events.extend(self.note_started(index))
+                if events and events[-1].item_complete:
+                    return tuple(events)
+        if self._ends and when >= self._ends[-1]:
+            events.extend(self.note_stream_complete())
+        return tuple(events)
 
     @property
     def held(self) -> int:
@@ -270,20 +294,46 @@ class DrillEngine:
 
     @property
     def buffer(self) -> str:
+        if self.mode == COPY_BEHIND and self._copy is not None:
+            return self._copy.display
         return "".join(char for char, _when in self._typed)
+
+    @property
+    def copy_typed(self) -> str:
+        if self._copy is None:
+            return ""
+        return "".join(self._copy.typed)
+
+    @property
+    def copy_pending(self) -> str:
+        if self._copy is None:
+            return ""
+        return "".join(char for char, _when in self._copy.pending)
 
     @property
     def using_real_words(self) -> bool:
         return self._using_real_words
 
     def handle_character(self, char: str, when: float) -> DrillEvent:
-        if not self.running or not self.accepting or self.current is None:
+        if not self.running or self.current is None:
+            return DrillEvent(score=self.score, combo=self.combo, buffer=self.buffer)
+        if not self.accepting:
+            if self.mode == COPY_BEHIND:
+                return DrillEvent(
+                    hold=True,
+                    score=self.score,
+                    combo=self.combo,
+                    buffer=self.buffer,
+                )
             return DrillEvent(score=self.score, combo=self.combo, buffer=self.buffer)
         key = normalize_char(char)
         if key is None:
             return DrillEvent(score=self.score, combo=self.combo, buffer=self.buffer)
         if self.mode == COPY_BEHIND:
-            return self._copy_key(key, when)
+            caught = self.catch_up_heard(when)
+            if caught and caught[-1].item_complete:
+                return _merge_events(caught, self.score, self.combo)
+            return _merge_events(caught + (self._copy_key(key, when),), self.score, self.combo)
         if self.mode == INSTANT:
             return self._instant_key(key, when)
         self._typed.append((key, when))
@@ -321,10 +371,15 @@ class DrillEngine:
         """End the session. A half-typed group is graded as far as it got."""
         if self.running and self.mode in (GROUPS, WORDS) and self._typed and self.current is not None:
             self._grade_buffer(when=0.0, trust_time=False)
+        if self.running and self.mode == COPY_BEHIND and self._copy is not None:
+            # Score keys that were held for the lag, then keep any leftover
+            # pending letters in the review so a stop does not hide them.
+            self._copy = self._copy.mark_complete()
+            self._drain_copy()
         self.running = False
         self.accepting = False
         if self.mode == COPY_BEHIND and self._copy is not None:
-            typed = "".join(self._copy.typed)
+            typed = self._copy.display
             sent = "".join(self._copy.sent)
             if typed or self.answered:
                 already = self._review and self._review[-1].expected == sent and self._review[-1].typed == typed
@@ -421,15 +476,63 @@ class DrillEngine:
 
     def _copy_key(self, key: str, when: float) -> DrillEvent:
         assert self._copy is not None
-        if not self._copy.accepts_input():
-            return DrillEvent(
-                hold=True,
-                score=self.score,
-                combo=self.combo,
-                buffer="".join(self._copy.typed),
-            )
+        drained: tuple[DrillEvent, ...] = ()
+        if self._copy.pending:
+            drained = self._drain_copy()
+            if drained and drained[-1].item_complete:
+                return drained[-1]
+        if self._copy.accepts_input() and not self._copy.pending:
+            event = self._commit_copy_char(key, when)
+        elif self._copy.can_queue():
+            self._copy, queued = self._copy.queue(key, when)
+            if not queued:
+                event = self._copy_hold()
+            else:
+                released = self._drain_copy()
+                if released:
+                    event = _merge_events(released, self.score, self.combo)
+                else:
+                    event = DrillEvent(
+                        buffered=True,
+                        score=self.score,
+                        combo=self.combo,
+                        buffer=self._copy.display,
+                    )
+        else:
+            event = self._copy_hold()
+        if drained:
+            return _merge_events(drained + (event,), self.score, self.combo)
+        return event
+
+    def _copy_hold(self) -> DrillEvent:
+        return DrillEvent(
+            hold=True,
+            score=self.score,
+            combo=self.combo,
+            buffer=self.buffer,
+        )
+
+    def _drain_copy(self) -> tuple[DrillEvent, ...]:
+        if self._copy is None:
+            return ()
+        events: list[DrillEvent] = []
+        while self._copy is not None and self._copy.pending and self._copy.accepts_input():
+            char, when = self._copy.pending[0]
+            self._copy = replace(self._copy, pending=self._copy.pending[1:])
+            event = self._commit_copy_char(char, when)
+            events.append(event)
+            if event.item_complete:
+                break
+        if events and events[-1].item_complete:
+            return (_merge_events(tuple(events), self.score, self.combo),)
+        return tuple(events)
+
+    def _commit_copy_char(self, key: str, when: float) -> DrillEvent:
+        assert self._copy is not None
         index = len(self._copy.typed)
-        self._copy, _accepted = self._copy.push(key)
+        self._copy, accepted = self._copy.push(key)
+        if not accepted:
+            return self._copy_hold()
         expected = self._copy.sent[index]
         record = self._score_one(expected, key, self._copy_latency(index, when))
         done = len(self._copy.typed) >= len(self._copy.sent)
@@ -441,14 +544,13 @@ class DrillEngine:
                 index < len(typed) and typed[index] == sent[index]
                 for index in range(len(sent))
             )
-            finished = self._finish_item(
+            return self._finish_item(
                 record.points,
                 marks,
                 sent,
                 (record,),
                 typed == sent,
             )
-            return finished
         return DrillEvent(
             accepted=True,
             item_complete=False,
@@ -456,7 +558,7 @@ class DrillEngine:
             points=record.points,
             score=self.score,
             combo=self.combo,
-            buffer="".join(self._copy.typed),
+            buffer=self._copy.display,
             reveal=None,
             marks=(record.correct,),
             new_attempts=(record,),
@@ -573,3 +675,35 @@ class DrillEngine:
         else:
             return None
         return when - opened
+
+
+def _merge_events(events: tuple[DrillEvent, ...] | list[DrillEvent], score: int, combo: int) -> DrillEvent:
+    """Fold several copy-behind commits into the single event the window applies."""
+    items = tuple(events)
+    if not items:
+        return DrillEvent(score=score, combo=combo)
+    if len(items) == 1:
+        event = items[0]
+        event.score = score
+        event.combo = combo
+        return event
+    last = items[-1]
+    attempts = tuple(record for event in items for record in event.new_attempts)
+    accepted = any(event.accepted for event in items)
+    return DrillEvent(
+        accepted=accepted or last.accepted,
+        hold=last.hold and not accepted,
+        buffered=any(event.buffered for event in items) and not last.item_complete,
+        replay=last.replay,
+        item_complete=last.item_complete,
+        session_complete=last.session_complete,
+        needs_prompt=last.needs_prompt,
+        points=sum(event.points for event in items),
+        score=score,
+        combo=combo,
+        buffer=last.buffer,
+        reveal=last.reveal,
+        marks=last.marks,
+        new_attempts=attempts,
+        correct=last.correct,
+    )

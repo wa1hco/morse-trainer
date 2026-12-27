@@ -71,6 +71,7 @@ class TrainPage(QWidget):
         self._run_id = 0
         self._closing = False
         self._summary_visible = False
+        self._copy_audio_live = False
         self._build()
         self.reload()
 
@@ -121,29 +122,38 @@ class TrainPage(QWidget):
             return True
         text = event.text()
         if text:
+            if self.mode == COPY_BEHIND:
+                self.player.sync()
             self._apply(self.engine.handle_character(text, time.perf_counter()))
         return True
 
     def on_audio_event(self, kind: str, index: int) -> None:
         if self.engine is None or not self.engine.running:
             return
+        if self.mode == COPY_BEHIND and not self._copy_audio_live:
+            return
         if kind == "tone_on":
             self.lamp.set_on(True)
         elif kind == "tone_off":
             self.lamp.set_on(False)
         elif kind == "char_start":
-            self.engine.note_started(index)
+            events = self.engine.note_started(index)
             if self.mode == COPY_BEHIND:
-                self._show_hold()
+                if not self._apply_copy_events(events):
+                    self._show_hold()
 
     def on_audio_finished(self) -> None:
         if self.engine is None or not self.engine.running:
             return
         self.lamp.set_on(False)
         if self.mode == COPY_BEHIND:
-            self.engine.note_stream_complete()
+            if not self._copy_audio_live:
+                return
+            self._copy_audio_live = False
+            events = self.engine.note_stream_complete()
             self.status.setText("Tone finished — clear what you're holding")
-            self._show_hold()
+            if not self._apply_copy_events(events):
+                self._show_hold()
 
     def on_audio_failed(self, message: str) -> None:
         self.banner.setText(message)
@@ -306,7 +316,8 @@ class TrainPage(QWidget):
         layout.addWidget(self.lag_row)
         self.copy_note = QLabel(
             "Copy behind is an intermediate drill. Use it once 3–5 character groups feel comfortable. "
-            "Start with 1 behind. Keys wait until the tone is ahead — that pause is normal."
+            "Start with 1 behind. Keys wait until the tone is ahead — that pause is normal. "
+            "A key typed a moment early is held, not thrown away."
         )
         self.copy_note.setObjectName("muted")
         self.copy_note.setWordWrap(True)
@@ -499,6 +510,7 @@ class TrainPage(QWidget):
         settings = self.engine.settings
         self.status.setText(self._listening_status())
         self.answer.setText(self.engine.buffer or " ")
+        self._copy_audio_live = self.mode == COPY_BEHIND
         ends = self.player.play_text(
             self.engine.current.text,
             char_wpm=settings.char_wpm,
@@ -524,11 +536,22 @@ class TrainPage(QWidget):
             self._play_current()
             return
         if event.hold:
+            self._show_hold()
+            if not self.engine.accepting:
+                self.feedback.setText("Wait for the next burst.")
+            else:
+                lag = self.engine.settings.copy_lag
+                self.feedback.setText(
+                    f"Waiting — stay {lag} behind. That character has not started yet, so the key did not count."
+                )
+            return
+        if event.buffered and not event.accepted:
+            self._show_copy_answer()
+            self._show_hold()
             lag = self.engine.settings.copy_lag
             self.feedback.setText(
-                f"Waiting — stay {lag} behind. The tone has to get ahead before this key counts."
+                f"Held — stay {lag} behind. That key will count when the tone gets ahead."
             )
-            self._show_hold()
             return
         if event.buffer:
             self.answer.setText(event.buffer)
@@ -540,18 +563,19 @@ class TrainPage(QWidget):
         self.combo_value.setText(f"{self.engine.combo} in a row")
         self.accuracy_value.setText(self.engine.progress_count)
         if event.item_complete and not event.session_complete:
+            self._copy_audio_live = False
             self.engine.pause_input()
             self._show_reveal(event)
             delay = 320 if event.correct else 780
             run_id = self._run_id
             QTimer.singleShot(delay, lambda rid=run_id: self._advance(rid))
         elif event.session_complete:
+            self._copy_audio_live = False
             self._show_reveal(event)
             run_id = self._run_id
             QTimer.singleShot(420, lambda rid=run_id: self._finish_if_current(rid))
-        elif self.mode == COPY_BEHIND and event.accepted:
-            color = "#3cba8b" if event.correct else "#e15b4c"
-            self.answer.setText(f'<span style="color:{color}">{event.buffer}</span>')
+        elif self.mode == COPY_BEHIND and (event.accepted or event.buffered):
+            self._show_copy_answer(event.correct)
             self._show_hold()
 
     def _show_reveal(self, event: DrillEvent) -> None:
@@ -579,11 +603,37 @@ class TrainPage(QWidget):
         else:
             self.feedback.setText("Clean group" if misses == 0 else f"{misses} to revisit")
 
+    def _apply_copy_events(self, events: tuple[DrillEvent, ...]) -> bool:
+        """Apply keys released by the lag gate. True if a burst finished."""
+        finished = False
+        for event in events:
+            self._apply(event)
+            if event.item_complete:
+                finished = True
+        return finished
+
+    def _show_copy_answer(self, correct: bool | None = None) -> None:
+        if self.engine is None:
+            return
+        typed = self.engine.copy_typed
+        pending = self.engine.copy_pending
+        if not typed and not pending:
+            self.answer.setText(" ")
+            return
+        parts: list[str] = []
+        if typed:
+            color = "#3cba8b" if correct else "#e15b4c" if correct is False else "#e8eef7"
+            parts.append(f'<span style="color:{color}">{typed}</span>')
+        if pending:
+            parts.append(f'<span style="color:#e0b15a">{pending}</span>')
+        self.answer.setText("".join(parts))
+
     def _show_hold(self) -> None:
         if self.engine is None:
             return
         lag = self.engine.settings.copy_lag
         burst = self.engine.copy_chunk_label
+        pending = self.engine.copy_pending
         if self.engine.copy_ready:
             self.status.setText(f"Type now · {burst}" if burst else "Type now")
             ready = "Ready. Type the character you are holding."
@@ -592,8 +642,11 @@ class TrainPage(QWidget):
             ready = f"Waiting. Stay {lag} behind — keys count once the tone is ahead."
         if not self.engine.buffer:
             self.answer.setText(" ")
+        elif pending:
+            self._show_copy_answer()
         holding = self.engine.held
-        self.feedback.setText(f"{ready} Holding {holding}.")
+        extra = f" Held {pending}." if pending else ""
+        self.feedback.setText(f"{ready} Holding {holding}.{extra}")
 
     def _advance(self, run_id: int) -> None:
         if run_id != self._run_id or self.engine is None or not self.engine.running:

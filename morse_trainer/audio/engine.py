@@ -43,8 +43,9 @@ class TonePlayer(QObject):
         self._start_times: list[float] = []
         self._end_times: list[float] = []
         self._finished_sent = False
+        self._duration = 0.0
         self._timer = QTimer(self)
-        self._timer.setInterval(15)
+        self._timer.setInterval(8)
         self._timer.timeout.connect(self._poll)
 
     def play_text(
@@ -94,6 +95,11 @@ class TonePlayer(QObject):
         self._close_stream()
         self._finished_sent = True
 
+    def sync(self) -> None:
+        """Emit any character events that should already have been heard."""
+        if self._timer.isActive():
+            self._poll()
+
     def _start_stream(self, rendered: RenderedSequence, device_index: int) -> bool:
         import sounddevice as sd
 
@@ -109,6 +115,7 @@ class TonePlayer(QObject):
         self._pos = 0
         self._musical = int(rendered.samples.size)
         self._sample_rate = rendered.sample_rate
+        self._duration = float(rendered.duration)
         self._finished_sent = False
         try:
             stream = sd.OutputStream(
@@ -169,11 +176,21 @@ class TonePlayer(QObject):
     def _poll(self) -> None:
         with self._lock:
             pos = self._pos
-        while self._emitted < len(self._events) and self._events[self._emitted].sample <= pos:
+        heard = time.perf_counter() - self._start_perf - self._latency
+        while (
+            self._emitted < len(self._events)
+            and self._events[self._emitted].sample <= pos
+            and self._events[self._emitted].time <= heard + 1e-9
+        ):
             event = self._events[self._emitted]
             self._emitted += 1
             self.audio_event.emit(event.kind, event.index)
-        if not self._finished_sent and pos >= self._musical > 0 and self._emitted >= len(self._events):
+        if (
+            not self._finished_sent
+            and pos >= self._musical > 0
+            and heard >= self._duration
+            and self._emitted >= len(self._events)
+        ):
             self._finished_sent = True
             self.finished.emit()
 
