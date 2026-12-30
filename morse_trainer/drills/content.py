@@ -135,13 +135,41 @@ def word_bank_size(alphabet: set[str] | str) -> int:
     return len(tokens_for(alphabet))
 
 
-def choose_token(rng: random.Random, alphabet: set[str] | str) -> tuple[str, bool]:
-    """Pick a call or exchange. The bool is False when the real bank is too small."""
-    bank = tokens_for(alphabet)
+def choose_token(
+    rng: random.Random,
+    alphabet: set[str] | str,
+    *,
+    newest: str | None = None,
+    require_newest: bool = False,
+) -> tuple[str, bool]:
+    """Pick a call or exchange. The bool is False when the real bank is too small.
+
+    ``require_newest`` prefers a real token that contains the newest Koch
+    character. If the open alphabet cannot spell one, a short practice
+    group is built that still includes that character.
+    """
+    allowed = {ch.upper() for ch in alphabet}
+    bank = tokens_for(allowed)
+    if require_newest and newest:
+        focused = [token for token in bank if newest in token]
+        if focused:
+            return rng.choice(focused), True
+        if len(bank) >= 5 and newest in allowed:
+            token = rng.choice(bank)
+            index = rng.randrange(len(token) + 1)
+            return token[:index] + newest + token[index:], True
+        return _practice_group(rng, allowed, newest), False
     if len(bank) >= 5:
         return rng.choice(bank), True
+    return _practice_group(rng, allowed, None), False
+
+
+def _practice_group(rng: random.Random, alphabet: set[str], newest: str | None) -> str:
     chars = [ch for ch in alphabet if ch in MORSE]
     if not chars:
         chars = ["K", "M"]
     length = 4 if len(chars) >= 2 else max(1, len(chars))
-    return "".join(rng.choice(chars) for _ in range(length)), False
+    group = [rng.choice(chars) for _ in range(length)]
+    if newest and newest in chars and newest not in group:
+        group[rng.randrange(length)] = newest
+    return "".join(group)

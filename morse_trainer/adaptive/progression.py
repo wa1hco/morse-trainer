@@ -44,6 +44,7 @@ class SessionSnapshot:
     unlocked_count: int
     char_wpm: int
     eff_wpm: int
+    newest_prior: CharSample | None = None
 
 
 @dataclass(frozen=True)
@@ -214,12 +215,29 @@ def _tighten_spacing(snap: SessionSnapshot, ceiling: int) -> ProgressDecision:
 
 
 def _newest_ok(snap: SessionSnapshot) -> bool:
+    """True when the newest character is solid enough to add the next one.
+
+    Five copies at 80% in this session still clear the bar. A thin session
+    can also clear it when the recent window already showed that mastery,
+    as long as this session did not just show the newest character weak.
+    """
     if not snap.newest:
         return False
     sample = snap.per_char.get(snap.newest)
-    if sample is None:
+    session_attempts = sample.attempts if sample is not None else 0
+    session_accuracy = sample.accuracy if sample is not None else 0.0
+    if session_attempts > 0 and session_accuracy < NEWEST_MIN_ACCURACY:
         return False
-    return sample.attempts >= NEWEST_MIN_ATTEMPTS and sample.accuracy >= NEWEST_MIN_ACCURACY
+    if session_attempts >= NEWEST_MIN_ATTEMPTS and session_accuracy >= NEWEST_MIN_ACCURACY:
+        return True
+    prior = snap.newest_prior
+    if (
+        prior is not None
+        and prior.attempts >= NEWEST_MIN_ATTEMPTS
+        and prior.accuracy >= NEWEST_MIN_ACCURACY
+    ):
+        return True
+    return False
 
 
 def _others_ok(snap: SessionSnapshot) -> bool:

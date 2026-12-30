@@ -30,3 +30,16 @@ def test_two_character_lesson_cannot_spell_real_calls():
     assert not real
     assert set(token) <= set("KM")
     assert tokens_for(set("KM")) == []
+
+
+def test_calls_can_require_the_newest_character():
+    alphabet = set("KMRSUAPTLOWI.NJEF0Y")
+    token, real = choose_token(random.Random(4), alphabet, newest="Y", require_newest=True)
+    assert real
+    assert "Y" in token
+    punctuated, still_real = choose_token(
+        random.Random(5), set("KMRSUAPTLOWI."), newest=".", require_newest=True
+    )
+    assert still_real
+    assert "." in punctuated
+    assert set(punctuated) <= set("KMRSUAPTLOWI.")

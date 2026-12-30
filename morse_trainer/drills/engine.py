@@ -18,8 +18,14 @@ from morse_trainer.adaptive.progression import (
     evaluate_progress,
     next_group_length,
 )
-from morse_trainer.adaptive.selector import CharMemory, is_confusable_pair, select_character
-from morse_trainer.drills.content import choose_token
+from morse_trainer.adaptive.selector import (
+    CharMemory,
+    is_confusable_pair,
+    newest_copy_target,
+    select_character,
+    spread_newest_slots,
+)
+from morse_trainer.drills.content import choose_token, word_bank_size
 from morse_trainer.drills.copy_behind import CopyBehindState
 from morse_trainer.model import (
     COPY_BEHIND,
@@ -173,6 +179,7 @@ class DrillEngine:
         if not self.alphabet:
             self.alphabet = "KM"
         self.newest = self.alphabet[-1]
+        self._newest_prior = _prior_sample(self.memories.get(self.newest))
         self._copy_chunks: tuple[int, ...] = ()
         if self.mode == COPY_BEHIND:
             self._copy_chunks = plan_copy_chunks(self.settings.session_size, self.rng)
@@ -181,6 +188,16 @@ class DrillEngine:
             self.target_items = items_for(
                 self.mode, self.settings.session_size, self.settings.group_length
             )
+        self._calls_from_bank = self.mode == WORDS and word_bank_size(set(self.alphabet)) >= 5
+        planned = self._planned_character_slots()
+        self._newest_target = newest_copy_target(planned)
+        self._newest_slots = (
+            frozenset()
+            if self._calls_from_bank
+            else spread_newest_slots(self.rng, planned, self._newest_target)
+        )
+        self._char_cursor = 0
+        self._newest_scheduled = 0
         self.item_index = 0
         self.items_correct = 0
         self.score = 0
@@ -412,6 +429,7 @@ class DrillEngine:
                 unlocked_count=self.settings.koch_unlocked,
                 char_wpm=self.settings.char_wpm,
                 eff_wpm=self.settings.eff_wpm,
+                newest_prior=self._newest_prior,
             ),
             auto_koch=self.settings.auto_koch,
             auto_speed=self.settings.auto_speed,
@@ -454,16 +472,61 @@ class DrillEngine:
             chars = tuple(self._pick() for _ in range(length))
             return Prompt("".join(chars), chars)
         if self.mode == WORDS:
-            token, real = choose_token(self.rng, set(self.alphabet))
-            self._using_real_words = real
-            return Prompt(token, tuple(token))
+            return self._make_call_prompt()
         chunk = self._copy_chunks[self.item_index] if self.item_index < len(self._copy_chunks) else COPY_CHUNK_MIN
         chars = tuple(self._pick() for _ in range(chunk))
         self._copy = CopyBehindState(sent=chars, lag=self.settings.copy_lag)
         return Prompt("".join(chars), chars)
 
+    def _planned_character_slots(self) -> int:
+        if self.mode == INSTANT:
+            return int(self.settings.session_size)
+        if self.mode == GROUPS:
+            length = max(2, min(5, int(self.settings.group_length)))
+            return int(self.settings.session_size) * length
+        if self.mode == COPY_BEHIND:
+            return sum(self._copy_chunks) or int(self.settings.session_size)
+        if self.mode == WORDS:
+            width = 4 if len(self.alphabet) >= 2 else max(1, len(self.alphabet))
+            return int(self.settings.session_size) * width
+        return int(self.settings.session_size)
+
+    def _make_call_prompt(self) -> Prompt:
+        if not self._calls_from_bank:
+            width = 4 if len(self.alphabet) >= 2 else max(1, len(self.alphabet))
+            chars = tuple(self._pick() for _ in range(width))
+            self._using_real_words = False
+            return Prompt("".join(chars), chars)
+        need_newest = self._calls_should_require_newest()
+        token, real = choose_token(
+            self.rng,
+            set(self.alphabet),
+            newest=self.newest,
+            require_newest=need_newest,
+        )
+        self._newest_scheduled += token.count(self.newest)
+        self._using_real_words = real
+        return Prompt(token, tuple(token))
+
+    def _calls_should_require_newest(self) -> bool:
+        needed = self._newest_target - self._newest_scheduled
+        remaining = self.target_items - self.item_index
+        if needed <= 0 or remaining <= 0 or not self.newest:
+            return False
+        if remaining <= needed:
+            return True
+        return self.rng.random() < (needed / remaining)
+
     def _pick(self) -> str:
-        return select_character(self.rng, list(self.alphabet), self.memories, self.newest)
+        index = self._char_cursor
+        self._char_cursor += 1
+        if self.newest and index in self._newest_slots:
+            self._newest_scheduled += 1
+            return self.newest
+        char = select_character(self.rng, list(self.alphabet), self.memories, self.newest)
+        if char == self.newest:
+            self._newest_scheduled += 1
+        return char
 
     def _instant_key(self, key: str, when: float) -> DrillEvent:
         assert self.current is not None
@@ -675,6 +738,15 @@ class DrillEngine:
         else:
             return None
         return when - opened
+
+
+def _prior_sample(memory: CharMemory | None) -> CharSample:
+    if memory is None or not memory.recent:
+        return CharSample(0, 0)
+    return CharSample(
+        attempts=len(memory.recent),
+        correct=sum(1 for ok, _latency in memory.recent if ok),
+    )
 
 
 def _merge_events(events: tuple[DrillEvent, ...] | list[DrillEvent], score: int, combo: int) -> DrillEvent:
