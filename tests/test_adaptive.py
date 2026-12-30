@@ -11,8 +11,10 @@ from morse_trainer.adaptive.selector import (
     CharMemory,
     base_weight,
     is_confusable_pair,
+    newest_copy_target,
     select_character,
     selection_weights,
+    spread_newest_slots,
 )
 
 
@@ -75,3 +77,19 @@ def test_selection_prefers_the_weaker_character():
     rng = random.Random(0)
     draws = [select_character(rng, chars, memories, newest=None) for _ in range(2000)]
     assert draws.count("S") > draws.count("K")
+
+
+def test_newest_copy_target_scales_with_session_length():
+    assert newest_copy_target(20) == 5
+    assert newest_copy_target(40) == 5
+    assert newest_copy_target(10) == 2
+    assert newest_copy_target(4) == 2
+    assert newest_copy_target(0) == 0
+
+
+def test_reserved_newest_slots_spread_across_the_session():
+    slots = spread_newest_slots(random.Random(3), 20, 5)
+    assert len(slots) == 5
+    assert min(slots) < 8
+    assert max(slots) >= 12
+    assert spread_newest_slots(random.Random(1), 20, 0) == frozenset()

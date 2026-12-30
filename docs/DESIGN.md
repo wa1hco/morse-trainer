@@ -95,6 +95,17 @@ After that, if a character has a look-alike that is weak (error at least
 multiplied by 1.5. Selection is weighted random, so strong characters
 still appear.
 
+Weighting alone is not enough once the lesson holds many characters: a
+20-character Instant session would otherwise hear the newest sound only
+once or twice. Each session therefore reserves several copies of the
+newest character, spread through the round. A full session aims for five
+copies. A shorter session scales that down toward two copies, so the new
+sound is drilled without turning the session into one repeated letter.
+Calls that draw real tokens prefer
+a token containing the newest character until that count is met. If the
+open alphabet cannot spell such a token, the newest character is mixed
+into a call so punctuation and other rare sounds still get practice.
+
 ## When a session changes the lesson
 
 A session shorter than 20 character answers does not move anything.
@@ -105,8 +116,14 @@ callsigns, so both are long enough to be judged.
 Koch advance, when automatic lessons are on and the set is incomplete:
 
 - session accuracy at least the threshold (default 90%)
-- the newest character was heard at least 5 times at 80% or better
+- the newest character is at 80% or better, from at least 5 copies in
+  this session, or from the recent window when this session heard it
+  fewer times (or not at all) and did not show it weak
 - every character with at least 3 answers in the session is at 70% or better
+
+A newest character below 80% in the current session still holds the
+lesson, even if earlier sessions were clean. Character speed stays
+manual. Automatic speed only moves Farnsworth spacing.
 
 That adds the next character and does not change speed. A qualifying
 Koch session is never held back for a speed step, so the lesson cannot

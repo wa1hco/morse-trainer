@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import random
 
+from morse_trainer.adaptive.selector import CharMemory
 from morse_trainer.drills.engine import DrillEngine, items_for, plan_copy_chunks
 from morse_trainer.morse.code import KOCH_ORDER
 from morse_trainer.model import COPY_BEHIND, GROUPS, INSTANT, WORDS, Settings
@@ -553,3 +554,102 @@ def test_stopped_groups_session_reports_groups_finished():
     assert summary.target_items == 20
     assert summary.progress_headline() == "3 of 4 groups · 4 of 20 groups"
     assert summary.next_group_length is None
+
+
+def _play_perfect_mode(engine: DrillEngine):
+    engine.start()
+    while engine.running and engine.current is not None:
+        expected = engine.current.expected
+        engine.arm_times([0.0] * len(expected), [0.2] * len(expected))
+        if engine.mode == COPY_BEHIND:
+            engine.note_stream_complete()
+        event = None
+        for char in expected:
+            event = engine.handle_character(char, 0.4)
+        if engine.mode == WORDS and event is not None and not event.item_complete:
+            event = engine.handle_enter(0.5)
+        assert event is not None and event.item_complete
+    return engine.summary()
+
+
+def test_newest_character_gets_practice_at_every_koch_stage():
+    modes = (INSTANT, GROUPS, WORDS, COPY_BEHIND)
+    for unlocked in (2, 10, 19, 35, 40):
+        for mode in modes:
+            copies = []
+            for seed in range(12):
+                settings = _settings(
+                    koch_unlocked=unlocked,
+                    session_size=20,
+                    group_length=2,
+                    auto_group_length=False,
+                )
+                engine = DrillEngine(mode, settings, rng=random.Random(seed + unlocked))
+                newest = engine.newest
+                summary = _play_perfect_mode(engine)
+                heard = sum(1 for attempt in summary.attempts if attempt.char == newest)
+                copies.append(heard)
+                assert heard >= 5, (mode, unlocked, seed, heard)
+                if unlocked >= 10 and mode == INSTANT:
+                    assert heard <= 10
+                if mode in (GROUPS, WORDS):
+                    assert summary.items_answered == 20
+                    assert summary.target_items == 20
+                assert summary.decision.char_wpm == settings.char_wpm
+            assert min(copies) >= 5
+
+
+def test_perfect_sessions_unlock_the_next_character_across_the_course():
+    modes = (INSTANT, GROUPS, WORDS, COPY_BEHIND)
+    for unlocked in (2, 10, 19, 35, 40):
+        for mode in modes:
+            settings = _settings(
+                koch_unlocked=unlocked,
+                session_size=20,
+                group_length=2,
+                auto_group_length=False,
+            )
+            engine = DrillEngine(mode, settings, rng=random.Random(unlocked * 10 + len(mode)))
+            summary = _play_perfect_mode(engine)
+            assert summary.accuracy == 1
+            assert summary.decision.kind == "koch", (mode, unlocked, summary.decision.message)
+            assert summary.decision.unlocked_count == unlocked + 1
+            assert summary.decision.char_wpm == settings.char_wpm
+            assert summary.decision.eff_wpm == settings.eff_wpm
+            if mode in (GROUPS, WORDS):
+                assert summary.items_answered == 20
+
+
+def test_weak_newest_character_holds_a_large_lesson():
+    settings = _settings(koch_unlocked=19, session_size=20, auto_group_length=False)
+    engine = DrillEngine(INSTANT, settings, rng=random.Random(19))
+    engine.start()
+    newest = engine.newest
+    missed_newest = 0
+    while engine.running and engine.current is not None:
+        expected = engine.current.expected[0]
+        typed = expected
+        if expected == newest and missed_newest < 2:
+            typed = "K" if newest != "K" else "M"
+            missed_newest += 1
+        engine.handle_character(typed, 0.4)
+    summary = engine.summary()
+    newest_attempts = [attempt for attempt in summary.attempts if attempt.char == newest]
+    newest_hits = sum(1 for attempt in newest_attempts if attempt.correct)
+    assert newest_attempts
+    assert newest_hits / len(newest_attempts) < 0.80
+    assert summary.decision.kind == "hold"
+    assert summary.decision.unlocked_count == 19
+    assert summary.decision.char_wpm == settings.char_wpm
+
+
+def test_recent_newest_mastery_unlocks_when_this_session_is_thin():
+    newest = KOCH_ORDER[18]
+    memories = {newest: CharMemory(tuple((True, 0.3) for _ in range(8)), 0)}
+    settings = _settings(koch_unlocked=19, session_size=20)
+    engine = DrillEngine(INSTANT, settings, memories=memories, rng=random.Random(2))
+    assert engine._newest_prior.attempts == 8
+    assert engine._newest_prior.correct == 8
+    summary = _play_perfect_mode(engine)
+    assert summary.decision.kind == "koch"
+    assert summary.decision.unlocked_count == 20

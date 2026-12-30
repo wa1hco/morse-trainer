@@ -127,6 +127,84 @@ def test_newest_character_needs_enough_clean_copies():
     assert "M" in decision.message
 
 
+def _snap_with_prior(snap: SessionSnapshot, prior: tuple[int, int] | None) -> SessionSnapshot:
+    newest_prior = None if prior is None else CharSample(prior[0], prior[1])
+    return SessionSnapshot(
+        answered=snap.answered,
+        correct=snap.correct,
+        per_char=snap.per_char,
+        newest=snap.newest,
+        median_correct_latency=snap.median_correct_latency,
+        unlocked_count=snap.unlocked_count,
+        char_wpm=snap.char_wpm,
+        eff_wpm=snap.eff_wpm,
+        newest_prior=newest_prior,
+    )
+
+
+def test_large_lesson_unlocks_when_newest_is_solid_in_a_short_sample():
+    # 19 characters unlocked, Instant-sized session, newest heard twice and clean,
+    # but recent practice already showed mastery.
+    newest = KOCH_ORDER[18]
+    snap = _snap_with_prior(
+        _snap(
+            unlocked=19,
+            per_char={"K": (10, 10), newest: (2, 2)},
+        ),
+        (8, 8),
+    )
+    decision = evaluate_progress(snap)
+    assert decision.kind == "koch"
+    assert decision.unlocked_count == 20
+    assert decision.unlocked_char == KOCH_ORDER[19]
+    assert decision.char_wpm == 20
+    assert decision.eff_wpm == 12
+
+
+def test_recent_mastery_unlocks_even_if_newest_was_skipped_this_session():
+    newest = KOCH_ORDER[34]
+    snap = _snap_with_prior(
+        _snap(unlocked=35, per_char={"K": (20, 20)}),
+        (6, 6),
+    )
+    assert snap.newest == newest
+    decision = evaluate_progress(snap)
+    assert decision.kind == "koch"
+    assert decision.unlocked_count == 36
+    assert decision.char_wpm == 20
+
+
+def test_weak_newest_still_holds_despite_earlier_mastery():
+    newest = KOCH_ORDER[18]
+    snap = _snap_with_prior(
+        _snap(unlocked=19, per_char={"K": (16, 16), newest: (4, 2)}),
+        (10, 10),
+    )
+    decision = evaluate_progress(snap)
+    assert decision.kind == "hold"
+    assert decision.unlocked_count == 19
+    assert newest in decision.message
+
+
+def test_five_clean_newest_copies_unlock_at_every_course_stage():
+    for unlocked in (2, 10, 19, 35, 40):
+        newest = KOCH_ORDER[unlocked - 1]
+        decision = evaluate_progress(
+            _snap(unlocked=unlocked, per_char={"K": (15, 15), newest: (5, 5)})
+        )
+        assert decision.kind == "koch", unlocked
+        assert decision.unlocked_count == unlocked + 1
+        assert decision.char_wpm == 20
+        assert decision.eff_wpm == 12
+
+
+def test_thin_newest_sample_without_history_still_holds():
+    newest = KOCH_ORDER[18]
+    decision = evaluate_progress(_snap(unlocked=19, per_char={"K": (18, 18), newest: (2, 2)}))
+    assert decision.kind == "hold"
+    assert decision.unlocked_count == 19
+
+
 def test_shaky_character_blocks_the_new_one():
     decision = evaluate_progress(_snap(per_char={"K": (6, 3), "M": (14, 14)}))
     assert decision.kind == "hold"
