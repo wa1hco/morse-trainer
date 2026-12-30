@@ -141,19 +141,149 @@ def test_copy_behind_ignores_early_keys_then_scores():
     assert early.hold
     assert engine.answered == 0
     engine.note_started(0)
-    still = engine.handle_character(prompt.expected[0], 0.3)
-    assert still.hold
-    engine.note_started(1)
+    held = engine.handle_character(prompt.expected[0], 0.3)
+    assert held.buffered
+    assert engine.answered == 0
+    assert engine.copy_pending == prompt.expected[0]
+    released = engine.note_started(1)
+    assert released and released[0].accepted and released[0].correct
+    assert engine.answered == 1
     engine.arm_times([0.0, 0.5, 1.0, 1.5], [0.3, 0.8, 1.3, 1.8])
-    event = engine.handle_character(prompt.expected[0], 0.55)
-    assert event.accepted and event.correct
-    assert not event.session_complete
     engine.note_stream_complete()
+    event = None
     for char in prompt.expected[1:]:
         event = engine.handle_character(char, 2.0)
     # session_size 4 is one short burst, so finishing it ends the session.
-    assert event.session_complete
+    assert event is not None and event.session_complete
     assert engine.summary().correct == 4
+
+
+def test_copy_behind_lag1_fast_keys_are_held_not_dropped():
+    engine = DrillEngine(
+        COPY_BEHIND,
+        _settings(session_size=4, copy_lag=1),
+        rng=random.Random(7),
+    )
+    prompt = engine.start()
+    engine.note_started(0)
+    engine.note_started(1)
+    first = engine.handle_character(prompt.expected[0], 0.4)
+    assert first.accepted and first.correct
+    # Second character has started, but lag 1 still wants the third.
+    second = engine.handle_character(prompt.expected[1], 0.41)
+    assert second.buffered
+    assert engine.answered == 1
+    released = engine.note_started(2)
+    assert released and released[-1].accepted
+    assert engine.copy_typed == "".join(prompt.expected[:2])
+    assert engine.answered == 2
+    engine.note_started(3)
+    third = engine.handle_character(prompt.expected[2], 0.8)
+    assert third.accepted
+    last = engine.handle_character(prompt.expected[3], 0.81)
+    assert last.buffered
+    finished = engine.note_stream_complete()
+    assert finished and finished[-1].session_complete
+    assert engine.summary().correct == 4
+
+
+def test_copy_behind_lag2_fast_burst_stays_aligned():
+    engine = DrillEngine(
+        COPY_BEHIND,
+        _settings(session_size=4, copy_lag=2),
+        rng=random.Random(7),
+    )
+    prompt = engine.start()
+    engine.note_started(0)
+    engine.note_started(1)
+    held = engine.handle_character(prompt.expected[0], 0.3)
+    assert held.buffered
+    engine.note_started(2)
+    assert engine.copy_typed == prompt.expected[0]
+    # Type the next two as soon as they have been heard.
+    engine.note_started(3)
+    second = engine.handle_character(prompt.expected[1], 0.6)
+    assert second.accepted
+    third = engine.handle_character(prompt.expected[2], 0.61)
+    assert third.buffered
+    fourth = engine.handle_character(prompt.expected[3], 0.62)
+    assert fourth.buffered
+    finished = engine.note_stream_complete()
+    assert finished and finished[-1].session_complete
+    assert engine.summary().correct == len(prompt.expected)
+    assert engine.summary().answered == len(prompt.expected)
+
+
+def test_copy_behind_heard_times_accept_a_key_before_the_poll():
+    engine = DrillEngine(
+        COPY_BEHIND,
+        _settings(session_size=4, copy_lag=1),
+        rng=random.Random(7),
+    )
+    prompt = engine.start()
+    engine.arm_times([0.0, 0.5, 1.0, 1.5], [0.3, 0.8, 1.3, 1.8])
+    # The UI has not yet processed char_start, but character 1 has been heard.
+    event = engine.handle_character(prompt.expected[0], 0.55)
+    assert event.accepted and event.correct
+    assert engine.answered == 1
+    # The next key is still inside character 1, so lag 1 holds it.
+    held = engine.handle_character(prompt.expected[1], 0.56)
+    assert held.buffered
+    assert engine.answered == 1
+    # Character 2 has now been heard, even though char_start has not been delivered.
+    released = engine.handle_character(prompt.expected[2], 1.05)
+    assert engine.copy_typed == "".join(prompt.expected[:2])
+    assert released.buffered
+    assert engine.copy_pending == prompt.expected[2]
+
+
+def test_copy_behind_burst_boundary_does_not_steal_or_drop_keys():
+    engine = DrillEngine(
+        COPY_BEHIND,
+        _settings(session_size=20, copy_lag=1),
+        rng=random.Random(11),
+    )
+    prompt = engine.start()
+    engine.note_stream_complete()
+    event = None
+    for char in prompt.expected:
+        event = engine.handle_character(char, 2.0)
+    assert event is not None and event.item_complete
+    assert not event.session_complete
+    answered = engine.answered
+    engine.pause_input()
+    nxt = engine.current
+    assert nxt is not None
+    stray = engine.handle_character(nxt.expected[0], 2.1)
+    assert stray.hold
+    assert engine.answered == answered
+    engine.resume_input()
+    engine.note_started(0)
+    held = engine.handle_character(nxt.expected[0], 2.2)
+    assert held.buffered
+    engine.note_started(1)
+    assert engine.copy_typed == nxt.expected[0]
+    assert engine.answered == answered + 1
+
+
+def test_copy_behind_last_character_held_until_burst_ends():
+    engine = DrillEngine(
+        COPY_BEHIND,
+        _settings(session_size=4, copy_lag=1),
+        rng=random.Random(3),
+    )
+    prompt = engine.start()
+    for index in range(len(prompt.expected)):
+        engine.note_started(index)
+    for char in prompt.expected[:-1]:
+        event = engine.handle_character(char, 1.0)
+        assert event.accepted
+    last = engine.handle_character(prompt.expected[-1], 1.1)
+    assert last.buffered
+    assert engine.running
+    finished = engine.note_stream_complete()
+    assert finished and finished[-1].item_complete
+    assert engine.summary().correct == len(prompt.expected)
 
 
 def test_copy_behind_sends_short_bursts_across_a_session():

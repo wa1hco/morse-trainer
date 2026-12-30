@@ -140,7 +140,7 @@ short bursts of 4 to 6 characters, with a pause and review between
 bursts, totaling about one session of characters. It is not one
 continuous 20-character stream.
 
-A key for the next untyped character is accepted only when the sender is
+A key for the next untyped character is committed only when the sender is
 `lag` characters ahead of it:
 
 ```
@@ -149,8 +149,13 @@ started > typed + lag
 
 `started` is how many characters have begun to sound. Lag 1 means you
 type character N while character N+1 has started. Lag 2 waits until
-character N+2 has started. Keys that arrive early are ignored and are
-not scored.
+character N+2 has started.
+
+If the character has already started but the lag is not yet satisfied,
+the key is held and committed in order when the gate opens. That keeps a
+fast typist in sync. A key for a character that has not started is
+rejected and is not scored. Heard start times are checked on each key,
+so a press that lands between audio polls still counts.
 
 When the stream finishes, the gate opens so the last `lag` characters
 can still be copied. Latency in this drill is measured from the moment
